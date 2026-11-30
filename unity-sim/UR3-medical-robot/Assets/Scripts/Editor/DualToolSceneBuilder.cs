@@ -1,6 +1,6 @@
 // Builds Assets/Scenes/DualToolScene.unity from the layout that dual_tool_gen.py
 // exports (MuJoCo "home" keyframe, already in Unity axes): the Operation board and
-// pieces, both dVRK tools and the endoscope camera. MuJoCo stays the source of
+// pieces, the silver trays, both dVRK tools and the endoscope camera. MuJoCo stays the source of
 // truth; re-run this menu after re-running dual_tool_gen.py.
 //
 // Look: the studio lights of ProductShot (key/fill/rim, baked reflections, neutral
@@ -116,6 +116,7 @@ public static class DualToolSceneBuilder
             Paint(node, kv.Key == BoardBody ? BoardMaterial() : PieceMaterial(pieceNames.IndexOf(kv.Key), pieceNames.Count));
             sceneProps.Add(node.gameObject);
         }
+        sceneProps.AddRange(BuildTrays(layout, world));
 
         var toolPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ToolPrefabPath);
         var tools = new List<GameObject>();
@@ -134,6 +135,57 @@ public static class DualToolSceneBuilder
         Directory.CreateDirectory(Path.GetDirectoryName(ScenePath));
         EditorSceneManager.SaveScene(scene, ScenePath);
         Debug.Log($"[DualToolScene] built {ScenePath}: {bodies.Count} bodies, {tools.Count} tools");
+    }
+
+    // Re-creates the trays in the open scene (e.g. DualToolSceneVR / TeleopDualSceneVR,
+    // which are not rebuilt by Build) from the layout. Run after re-running dual_tool_gen.py.
+    [MenuItem("Tools/DVRK/Sync Trays")]
+    public static void SyncTrays()
+    {
+        if (!File.Exists(LayoutPath))
+        {
+            Debug.LogError($"[DualToolScene] {LayoutPath} not found: run dual_tool_gen.py first");
+            return;
+        }
+        var world = GameObject.Find("MuJoCoWorld");
+        if (world == null)
+        {
+            Debug.LogError("[DualToolScene] no MuJoCoWorld in the open scene");
+            return;
+        }
+        var trays = BuildTrays(JObject.Parse(File.ReadAllText(LayoutPath)), world.transform, undo: true);
+        EditorSceneManager.MarkSceneDirty(world.scene);
+        Debug.Log($"[DualToolScene] {trays.Count} tray boxes synced in {world.scene.name}");
+    }
+
+    // One cube per MuJoCo tray geom, direct child of the MuJoCo world and named like the
+    // bridge's scene prims (mj_<geom>): MujocoBridge reuses them instead of drawing its own.
+    // Replaces trays left by an earlier run, so trays removed in MuJoCo disappear here too.
+    static List<GameObject> BuildTrays(JObject layout, Transform world, bool undo = false)
+    {
+        foreach (var old in world.Cast<Transform>().Where(c => c.name.StartsWith("mj_tray_")).ToList())
+            if (undo) Undo.DestroyObjectImmediate(old.gameObject);
+            else Object.DestroyImmediate(old.gameObject);
+
+        var made = new List<GameObject>();
+        if (!(layout["trays"] is JArray trays)) return made;
+        foreach (JObject t in trays)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = "mj_" + (string)t["name"];
+            Object.DestroyImmediate(go.GetComponent<Collider>());   // MuJoCo does the physics
+            go.transform.SetParent(world, false);
+            ReadPose((JArray)t["pose"], out Vector3 p, out Quaternion q);
+            go.transform.localPosition = p;
+            go.transform.localRotation = q;
+            go.transform.localScale = Vec(t["size"]);
+            var c = (JArray)t["rgba"];
+            go.GetComponent<MeshRenderer>().sharedMaterial =
+                TrayMaterial(new Color((float)c[0], (float)c[1], (float)c[2], (float)c[3]));
+            if (undo) Undo.RegisterCreatedObjectUndo(go, "Sync Trays");
+            made.Add(go);
+        }
+        return made;
     }
 
     static void ReadPose(JArray a, out Vector3 p, out Quaternion q)
@@ -228,6 +280,9 @@ public static class DualToolSceneBuilder
     }
 
     static Material BoardMaterial() => Mat("Board_Silver", BoardSilver, 1f, 0.78f);
+
+    // colour from MuJoCo's rgba (silver), brushed metal like the board
+    static Material TrayMaterial(Color c) => Mat("Tray_Silver", c, 1f, 0.7f);
 
     // wet tissue: not metallic, quite glossy
     static Material TissueMaterial() => Mat("Cavity_Tissue", Tissue, 0f, 0.72f);

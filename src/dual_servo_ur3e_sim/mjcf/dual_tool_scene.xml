@@ -50,6 +50,9 @@
       <include file="dual_tool/operation_bodies.xml"/>
     </frame>
 
+    <!-- Silver tray behind the board's far-left corner, in the board-centred world frame. -->
+    <include file="dual_tool/trays.xml"/>
+
     <frame name="left_mount" pos="-0.100175 -0.127577 0.195085" quat="0.776857 -0.217664 0.362255 0.466783">
       <body name="left_port">
         <inertial pos="0 0 0" mass="0.001" diaginertia="1e-7 1e-7 1e-7"/>

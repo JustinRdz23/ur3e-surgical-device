@@ -503,10 +503,15 @@ public class MujocoBridge : MonoBehaviour
             bool box = (string)g["type"] == "box";
             if (!prims.TryGetValue(name, out Transform t))
             {
-                t = NewPrimitive(box ? PrimitiveType.Cube : PrimitiveType.Sphere, name).transform;
+                // already in the scene (e.g. trays from DualToolSceneBuilder): reuse it, keep its material
+                t = World.Find("mj_" + name);
+                if (t == null)
+                {
+                    t = NewPrimitive(box ? PrimitiveType.Cube : PrimitiveType.Sphere, name).transform;
+                    var c = (JArray)g["rgba"];
+                    SetColor(t.GetComponent<Renderer>(), new Color((float)c[0], (float)c[1], (float)c[2], (float)c[3]));
+                }
                 prims[name] = t;
-                var c = (JArray)g["rgba"];
-                SetColor(t.GetComponent<Renderer>(), new Color((float)c[0], (float)c[1], (float)c[2], (float)c[3]));
             }
             Read((JArray)g["pose"], out Vector3 p, out Quaternion q);
             var s = (JArray)g["size"];
