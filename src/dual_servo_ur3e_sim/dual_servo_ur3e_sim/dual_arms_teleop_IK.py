@@ -11,7 +11,7 @@ import numpy as np
 import rtde_control
 import rtde_receive
 from IK_solver import JOINT_SUFFIXES, PoseIK, mat_to_quat
-from mujoco_unity_bridge import SCHEMA, STATE_PORT, body_poses, r6
+from mujoco_unity_bridge import SCHEMA, STATE_PORT, body_poses, pos_to_unity, quat_to_unity, r6
 from pynput import keyboard
 from scipy.spatial.transform import Rotation as R
 
@@ -89,6 +89,15 @@ UNITY_BODY_SUFFIXES = (
     "gripper_left",
     "gripper_right",
 )
+
+# Free pieces of the Operation board (every body with a free joint). Unity moves them
+# under MuJoCoBodies by name. All 12 do not fit next to the tool bodies in one UDP
+# packet, so each packet carries the pieces that moved since they were last sent
+# (largest motion first, e.g. the one held in the jaws) plus one piece in round robin,
+# which re-syncs resting pieces after a lost packet.
+UNITY_MAX_PACKET_BYTES = 1450
+PIECE_MOVE_EPS_M = 0.0002      # 0.2 mm
+PIECE_MOVE_EPS_RAD = 0.003     # ~0.2 deg
 
 # =====================================================================
 # forceMode configuration
@@ -591,6 +600,54 @@ def build_unity_tool_state(model, data, side):
     }
 
 
+class UnityPieceStream:
+    """Chooses which free pieces go into each Unity packet without exceeding the byte budget."""
+
+    def __init__(self, model):
+        self.ids = [
+            int(model.jnt_bodyid[j])
+            for j in range(model.njnt)
+            if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE
+        ]
+        self.names = {b: model.body(b).name for b in self.ids}
+        self.sent_pos = {}   # body id -> MuJoCo position last sent
+        self.sent_quat = {}  # body id -> MuJoCo quaternion last sent
+        self.cursor = 0
+
+    def _motion(self, data, b):
+        if b not in self.sent_pos:
+            return np.inf
+        dp = float(np.linalg.norm(data.xpos[b] - self.sent_pos[b]))
+        dot = min(1.0, abs(float(np.dot(data.xquat[b], self.sent_quat[b]))))
+        return max(dp / PIECE_MOVE_EPS_M, 2.0 * np.arccos(dot) / PIECE_MOVE_EPS_RAD)
+
+    def add_to(self, state, data):
+        """Adds piece poses to state["bodies"]; returns how many were added."""
+        if not self.ids:
+            return 0
+        n = len(self.ids)
+        rr = self.ids[self.cursor % n]
+        self.cursor += 1
+        moved = sorted(
+            (b for b in self.ids if b != rr and self._motion(data, b) >= 1.0),
+            key=lambda b: -self._motion(data, b),
+        )
+        size = len(json.dumps(state, separators=(",", ":")))
+        added = 0
+        for b in moved + [rr]:
+            pose = r6(pos_to_unity(data.xpos[b]) + quat_to_unity(data.xquat[b]))
+            name = self.names[b]
+            entry = len(json.dumps({name: pose}, separators=(",", ":"))) - 1  # ',' replaces '{}'
+            if size + entry > UNITY_MAX_PACKET_BYTES:
+                continue
+            state["bodies"][name] = pose
+            self.sent_pos[b] = data.xpos[b].copy()
+            self.sent_quat[b] = data.xquat[b].copy()
+            size += entry
+            added += 1
+        return added
+
+
 def get_unity_tool_bodies(model, side):
     prefix = f"{side}_"
     selected = []
@@ -634,6 +691,7 @@ def main():
 
     left_unity_bodies = get_unity_tool_bodies(model, "left")
     right_unity_bodies = get_unity_tool_bodies(model, "right")
+    unity_pieces = UnityPieceStream(model)
 
     print("\nUnity bodies:")
     print("LEFT:")
@@ -645,6 +703,8 @@ def main():
 
     print(f"\n[Unity bridge] state -> {UNITY_HOST}:{STATE_PORT} @ {STATE_SEND_HZ:.0f} Hz")
     print("[Unity bridge] alternating left/right visual bodies to avoid UDP fragmentation.")
+    print(f"[Unity bridge] {len(unity_pieces.ids)} free pieces streamed when they move: "
+          + ", ".join(unity_pieces.names.values()))
 
     mocap_ids = {
         side: get_mocap_id(model, body_name) for side, body_name in MOCAP_BODIES.items()
@@ -939,6 +999,7 @@ def main():
 
                 state.update(tools["left_"])
                 state["t_send"] = now
+                unity_pieces.add_to(state, data)
 
                 payload = json.dumps(state, separators=(",", ":")).encode()
 
