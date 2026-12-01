@@ -1,0 +1,147 @@
+<mujoco model="haptic_playground">
+  <!-- meshdir is relative to this XML file. Put bun_zipper_res2.stl next to it. -->
+  <compiler meshdir="." angle="degree"/>
+  <option timestep="0.002"/>
+
+  <statistic center="0 0 0.05" extent="0.9"/>
+
+  <visual>
+    <global azimuth="90" elevation="-35"/>
+    <quality shadowsize="4096" offsamples="8"/>
+    <headlight ambient="0.25 0.25 0.3" diffuse="0.25 0.25 0.25" specular="0 0 0"/>
+    <map znear="0.01" shadowscale="0.6"/>
+    <rgba haze="0.05 0.05 0.07 1"/>
+  </visual>
+
+  <!-- Everything is visual by default: the haptic loop does its own contact.
+       Re-enable contype/conaffinity on specific geoms later for mj_step objects. -->
+  <default>
+    <geom contype="0" conaffinity="0"/>
+  </default>
+
+  <asset>
+    <!-- Backdrop -->
+    <texture name="sky" type="skybox" builtin="gradient" rgb1="0.17 0.18 0.22" rgb2="0.02 0.02 0.03" width="512" height="3072"/>
+
+    <!-- Speckled procedural textures -->
+    <texture name="felt_green_tex" type="2d" builtin="flat" width="256" height="256" rgb1="0.10 0.25 0.18" rgb2="0.10 0.25 0.18" mark="random" markrgb="0.16 0.34 0.25" random="0.2"/>
+    <texture name="felt_navy_tex"  type="2d" builtin="flat" width="256" height="256" rgb1="0.08 0.12 0.28" rgb2="0.08 0.12 0.28" mark="random" markrgb="0.14 0.2 0.4" random="0.2"/>
+    <texture name="cork_tex"       type="2d" builtin="flat" width="256" height="256" rgb1="0.72 0.52 0.32" rgb2="0.72 0.52 0.32" mark="random" markrgb="0.45 0.3 0.15" random="0.15"/>
+    <texture name="linen_tex"      type="2d" builtin="flat" width="256" height="256" rgb1="0.82 0.78 0.70" rgb2="0.82 0.78 0.70" mark="random" markrgb="0.7 0.66 0.58" random="0.1"/>
+    <texture name="steel_tex"      type="2d" builtin="flat" width="256" height="256" rgb1="0.55 0.56 0.58" rgb2="0.55 0.56 0.58" mark="random" markrgb="0.7 0.7 0.72" random="0.05"/>
+
+    <!-- Surfaces -->
+    <material name="floor"   rgba="0.06 0.06 0.08 1" reflectance="0.25" specular="0.4" shininess="0.6"/>
+    <material name="marble"  rgba="0.93 0.92 0.90 1" reflectance="0.2" specular="0.6" shininess="0.8"/>
+    <material name="brass"   rgba="0.78 0.60 0.25 1" reflectance="0.15" specular="0.9" shininess="0.9"/>
+    <material name="walnut"  rgba="0.28 0.16 0.09 1" specular="0.3" shininess="0.4"/>
+    <material name="oak"     rgba="0.70 0.50 0.30 1" specular="0.2" shininess="0.3"/>
+
+    <material name="felt_green" texture="felt_green_tex" texrepeat="6 6" texuniform="true" specular="0"/>
+    <material name="felt_navy"  texture="felt_navy_tex"  texrepeat="6 6" texuniform="true" specular="0"/>
+    <material name="cork"       texture="cork_tex"       texrepeat="6 6" texuniform="true" specular="0.05"/>
+    <material name="linen"      texture="linen_tex"      texrepeat="6 6" texuniform="true" specular="0"/>
+    <material name="steel"      texture="steel_tex"      texrepeat="6 6" texuniform="true" reflectance="0.2" specular="0.8" shininess="0.7"/>
+
+    <!-- Objects -->
+    <material name="sponge"   rgba="0.95 0.80 0.20 1" specular="0"/>
+    <material name="pore"     rgba="0.62 0.50 0.10 1" specular="0"/>
+    <material name="rubber"   rgba="0.92 0.42 0.10 1" specular="0.1" shininess="0.2"/>
+    <material name="glass"    rgba="0.70 0.88 1.00 0.55" reflectance="0.3" specular="1" shininess="1"/>
+    <material name="gel"      rgba="0.15 0.70 0.90 0.45" reflectance="0.1" specular="1" shininess="1"/>
+    <material name="porcelain" rgba="0.95 0.93 0.88 1" reflectance="0.1" specular="0.7" shininess="0.8"/>
+    <material name="proxy"    rgba="0.2 0.6 1 1" emission="0.6" specular="0.8"/>
+
+    <mesh name="bunny_mesh" file="bun_zipper_res2.stl" scale="1.5 1.5 1.5"/>
+  </asset>
+
+  <worldbody>
+    <!-- Lighting: warm key spot with shadows + cool fill -->
+    <light name="key"  pos="0.2 -0.5 1.3" dir="-0.1 0.4 -1" cutoff="45" exponent="6"
+           diffuse="0.9 0.85 0.75" specular="0.5 0.5 0.5" castshadow="true"/>
+    <light name="fill" pos="-0.8 0.6 0.8" dir="0.8 -0.5 -0.6"
+           diffuse="0.25 0.3 0.4" specular="0.1 0.1 0.1" castshadow="false"/>
+
+    <!-- Dark reflective ground below the plinth -->
+    <geom name="ground" type="plane" pos="0 0 -0.08" size="3 3 0.1" material="floor"/>
+
+    <!-- ===== PLINTH (its top is z = 0, which is the haptic floor) ===== -->
+    <geom name="plinth"      type="box" pos="0 0 -0.04" size="0.46 0.32 0.04" material="marble"/>
+    <geom name="plinth_trim" type="box" pos="0 0 -0.012" size="0.465 0.325 0.003" material="brass"/>
+
+    <!-- ===== TRAY: interior x in [-0.36, 0.36], y in [-0.22, 0.22] ===== -->
+    <!-- Outer walls (rim height 6 cm) -->
+    <geom name="wall_back"  type="box" pos="0  0.228 0.03" size="0.376 0.008 0.03" material="walnut"/>
+    <geom name="wall_front" type="box" pos="0 -0.228 0.03" size="0.376 0.008 0.03" material="walnut"/>
+    <geom name="wall_left"  type="box" pos="-0.368 0 0.03" size="0.008 0.228 0.03" material="walnut"/>
+    <geom name="wall_right" type="box" pos=" 0.368 0 0.03" size="0.008 0.228 0.03" material="walnut"/>
+    <!-- Brass cap line on the rim -->
+    <geom name="cap_back"  type="box" pos="0  0.228 0.061" size="0.376 0.003 0.001" material="brass"/>
+    <geom name="cap_front" type="box" pos="0 -0.228 0.061" size="0.376 0.003 0.001" material="brass"/>
+    <geom name="cap_left"  type="box" pos="-0.368 0 0.061" size="0.003 0.228 0.001" material="brass"/>
+    <geom name="cap_right" type="box" pos=" 0.368 0 0.061" size="0.003 0.228 0.001" material="brass"/>
+
+    <!-- Dividers (2 cm high): 3 columns x 2 rows = 6 compartments -->
+    <geom name="divider_x_neg" type="box" pos="-0.12 0 0.01" size="0.004 0.22 0.01" material="walnut"/>
+    <geom name="divider_x_pos" type="box" pos=" 0.12 0 0.01" size="0.004 0.22 0.01" material="walnut"/>
+    <geom name="divider_y"     type="box" pos="0 0 0.01"      size="0.36 0.004 0.01" material="walnut"/>
+
+    <!-- Compartment linings (1 mm thick) -->
+    <geom name="liner_sponge" type="box" pos="-0.24  0.11 0.0005" size="0.115 0.105 0.0005" material="felt_green"/>
+    <geom name="liner_rubber" type="box" pos=" 0.00  0.11 0.0005" size="0.115 0.105 0.0005" material="cork"/>
+    <geom name="liner_glass"  type="box" pos=" 0.24  0.11 0.0005" size="0.115 0.105 0.0005" material="steel"/>
+    <geom name="liner_ribs"   type="box" pos="-0.24 -0.11 0.0005" size="0.115 0.105 0.0005" material="felt_navy"/>
+    <geom name="liner_bunny"  type="box" pos=" 0.00 -0.11 0.0005" size="0.115 0.105 0.0005" material="linen"/>
+    <geom name="liner_gel"    type="box" pos=" 0.24 -0.11 0.0005" size="0.115 0.105 0.0005" material="steel"/>
+
+    <!-- ===== OBJECTS (names are used by the Python side) ===== -->
+
+    <!-- Back-left: sponge (soft, nonlinear) -->
+    <geom name="sponge_geom" type="box" pos="-0.24 0.11 0.025" size="0.07 0.07 0.025" material="sponge"/>
+    <geom name="pore1" type="sphere" pos="-0.28 0.08 0.05" size="0.007" material="pore"/>
+    <geom name="pore2" type="sphere" pos="-0.21 0.07 0.05" size="0.006" material="pore"/>
+    <geom name="pore3" type="sphere" pos="-0.24 0.11 0.05" size="0.008" material="pore"/>
+    <geom name="pore4" type="sphere" pos="-0.26 0.15 0.05" size="0.006" material="pore"/>
+    <geom name="pore5" type="sphere" pos="-0.20 0.14 0.05" size="0.007" material="pore"/>
+
+    <!-- Back-middle: rubber block (medium stiffness, high friction) -->
+    <geom name="rubber_geom" type="box" pos="0 0.11 0.03" size="0.045 0.045 0.03" material="rubber"/>
+
+    <!-- Back-right: glass sphere (very stiff, no friction) -->
+    <geom name="glass_geom" type="sphere" pos="0.24 0.11 0.05" size="0.05" material="glass"/>
+
+    <!-- Front-left: ribbed oak plate (texture / grating feel). Ridges: 4 mm wide, 16 mm pitch, along y -->
+    <geom name="ribs_plate" type="box" pos="-0.24 -0.11 0.01" size="0.09 0.08 0.01" material="oak"/>
+    <geom name="rib1" type="box" pos="-0.304 -0.11 0.024" size="0.002 0.08 0.004" material="oak"/>
+    <geom name="rib2" type="box" pos="-0.288 -0.11 0.024" size="0.002 0.08 0.004" material="oak"/>
+    <geom name="rib3" type="box" pos="-0.272 -0.11 0.024" size="0.002 0.08 0.004" material="oak"/>
+    <geom name="rib4" type="box" pos="-0.256 -0.11 0.024" size="0.002 0.08 0.004" material="oak"/>
+    <geom name="rib5" type="box" pos="-0.240 -0.11 0.024" size="0.002 0.08 0.004" material="oak"/>
+    <geom name="rib6" type="box" pos="-0.224 -0.11 0.024" size="0.002 0.08 0.004" material="oak"/>
+    <geom name="rib7" type="box" pos="-0.208 -0.11 0.024" size="0.002 0.08 0.004" material="oak"/>
+    <geom name="rib8" type="box" pos="-0.192 -0.11 0.024" size="0.002 0.08 0.004" material="oak"/>
+    <geom name="rib9" type="box" pos="-0.176 -0.11 0.024" size="0.002 0.08 0.004" material="oak"/>
+
+    <!-- Front-middle: bunny showpiece (static mesh, must stay a single mesh geom) -->
+    <body name="bunny_target" pos="0 -0.11 0" quat="0.7071 0.7071 0 0">
+      <geom name="bunny_geom" type="mesh" mesh="bunny_mesh" material="porcelain"/>
+    </body>
+
+    <!-- Front-right: gel pool (viscous volume, no hard surface) -->
+    <geom name="gel_geom" type="box" pos="0.24 -0.11 0.015" size="0.1 0.09 0.015" material="gel"/>
+
+    <!-- ===== PROXY (driven by qpos from Python) ===== -->
+    <body name="sphere" pos="0 0 0.05" gravcomp="1">
+      <freejoint/>
+      <geom name="sphere_geom" type="sphere" size="0.01" mass="0.05" material="proxy"/>
+    </body>
+
+    <!-- ===== DEVICE MOCAP (ghost sphere shows the raw hand position) ===== -->
+    <body mocap="true" name="mocap" pos="0.1 0 0">
+      <geom name="device_ghost" type="sphere" size="0.01" rgba="1 1 1 0.2"/>
+      <site pos="0 0 0.075" size="0.003 0.003 0.1" type="box" name="mocap_left_site1" rgba="0 0 1 0.6"/>
+      <site pos="0 0.075 0" size="0.003 0.1 0.003" type="box" name="mocap_left_site2" rgba="0 1 0 0.6"/>
+      <site pos="0.075 0 0" size="0.1 0.003 0.003" type="box" name="mocap_left_site3" rgba="1 0 0 0.6"/>
+    </body>
+  </worldbody>
+</mujoco>
